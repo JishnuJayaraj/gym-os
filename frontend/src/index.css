@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f5f6f8; --card: #ffffff; --card2: #eef0f4; --line: #e1e4ea; --text: #10131a;
+  --muted: #586074; --accent: #4d7c0f; --accent-text: #ffffff; --muscle: #cfd4de; --primary: #dc2626; --secondary: #f59e0b;
+}
+.dark {
+  --bg: #0b0d12; --card: #141821; --card2: #1d222e; --line: #272d3b; --text: #f2f4f8;
+  --muted: #98a2b8; --accent: #a3e635; --accent-text: #14210a; --muscle: #333a4a; --primary: #f43f5e; --secondary: #fbbf24;
+}
+@theme inline {
+  --color-bg: var(--bg); --color-card: var(--card); --color-card2: var(--card2); --color-line: var(--line);
+  --color-fg: var(--text); --color-muted: var(--muted); --color-accent: var(--accent); --color-accent-fg: var(--accent-text);
+}
+html { color-scheme: light; }
+html.dark { color-scheme: dark; }
+body { background: var(--bg); color: var(--text); -webkit-tap-highlight-color: transparent; font-family: ui-sans-serif, system-ui, sans-serif; }
+button, a, select, label { touch-action: manipulation; }
+button { cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+input, select, textarea { font-size: 16px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.field { width: 100%; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); padding: 8px 12px; color: var(--text); }
