@@ -5,7 +5,7 @@ A self-hosted gym coach and workout tracker for one person, built for use on a p
 ## Run it on your mini PC
 
 ```bash
-git clone --single-branch -b claude/wizardly-brown-b6b2ls https://github.com/JishnuJayaraj/mypegasus-transfer.git gym-os
+git clone https://github.com/JishnuJayaraj/gym-os.git
 cd gym-os
 cp .env.example .env          # optional
 docker compose up -d --build
