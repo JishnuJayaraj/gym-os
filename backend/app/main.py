@@ -70,7 +70,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if path.startswith("api/") or not (root / "index.html").is_file():
             return JSONResponse({"detail": "Not found."}, status_code=404)
         if path and target.is_relative_to(root) and target.is_file():
-            return FileResponse(target)
+            # Built assets have a hash in their name. Everything else must be revalidated, or a CDN keeps an old sw.js.
+            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            return FileResponse(target, headers={"Cache-Control": cache})
+        if "." in path.rsplit("/", 1)[-1]:
+            # A missing file, not a page: answering with HTML would let the service worker keep it as a script.
+            return JSONResponse({"detail": "Not found."}, status_code=404)
         return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app

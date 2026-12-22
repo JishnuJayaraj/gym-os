@@ -2,7 +2,7 @@ import { BookOpen, ChartLine, ClipboardList, Dumbbell, History as HistoryIcon, H
 import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router";
 import { Button, Card, cx } from "./components/ui";
-import { api, ApiError } from "./lib/api";
+import { api, ApiError, SignInExpired } from "./lib/api";
 import { checkAuth, resolveConflict, useStore } from "./lib/store";
 import History from "./pages/History";
 import Home from "./pages/Home";
@@ -32,7 +32,7 @@ function Login({ setup }: { setup: boolean }) {
         await api(setup ? "/auth/setup" : "/auth/login", "POST", { password });
         await checkAuth();
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : "No connection to the server.");
+        setError(err instanceof ApiError || err instanceof SignInExpired ? err.message : "No connection to the server.");
       }
     }}>
       <h1 className="text-3xl font-bold">Gym OS</h1>
@@ -45,7 +45,7 @@ function Login({ setup }: { setup: boolean }) {
 }
 
 export default function App() {
-  const { ready, auth, lib, sessions, conflicts, problem, online } = useStore();
+  const { ready, auth, lib, sessions, conflicts, problem, online, expired } = useStore();
   const location = useLocation();
   const theme = lib?.settings.theme ?? "system";
   useEffect(() => {
@@ -79,7 +79,13 @@ export default function App() {
         </nav>
       </aside>
       <main className="mx-auto w-full max-w-2xl px-4 pt-4 pb-28 lg:pb-8">
-        {!online && <p role="status" className="mb-3 rounded-xl bg-amber-500/15 p-2 text-center text-xs">Offline. Workouts are saved on this phone and sync later. Editing plans needs a connection.</p>}
+        {!online && expired && (
+          <div role="status" className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-amber-500/15 p-2 text-xs">
+            <p>Your sign-in expired. Workouts are saved on this phone and sync after you sign in.</p>
+            <Button className="shrink-0 whitespace-nowrap" onClick={() => window.location.reload()}>Sign in</Button>
+          </div>
+        )}
+        {!online && !expired && <p role="status" className="mb-3 rounded-xl bg-amber-500/15 p-2 text-center text-xs">Offline. Workouts are saved on this phone and sync later. Editing plans needs a connection.</p>}
         {problem && <p role="alert" className="mb-3 rounded-xl bg-red-500/15 p-2 text-center text-xs">{problem}</p>}
         {Object.entries(conflicts).map(([id, server]) => (
           <Card key={id} className="mb-3 border-amber-500">

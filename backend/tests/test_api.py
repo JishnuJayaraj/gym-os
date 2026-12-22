@@ -121,3 +121,22 @@ def test_templates_programs_and_custom_exercise(auth):
     assert auth.delete(f"/api/templates/{tid}").status_code == 409
     auth.delete(f"/api/programs/{pid}")
     assert auth.delete(f"/api/templates/{tid}").status_code == 200
+
+
+def test_static_files_and_caching(tmp_path, monkeypatch):
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("<html>app</html>")
+    (static / "sw.js").write_text("// sw")
+    (static / "assets/index-abc.js").write_text("// js")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("STATIC_DIR", str(static))
+    with TestClient(create_app(Settings())) as c:
+        for page in ("/", "/plans"):
+            assert c.get(page).text == "<html>app</html>"
+            assert c.get(page).headers["cache-control"] == "no-cache"
+        assert c.get("/sw.js").headers["cache-control"] == "no-cache"
+        assert "immutable" in c.get("/assets/index-abc.js").headers["cache-control"]
+        # A missing file must not be answered with the page: the service worker would keep it as a script.
+        assert c.get("/assets/index-old.js").status_code == 404
+        assert c.get("/icon-none.png").status_code == 404

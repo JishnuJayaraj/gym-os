@@ -27,6 +27,15 @@ sudo tailscale serve --bg 8000     # gives https://<machine>.<tailnet>.ts.net
 Then set `BIND_ADDRESS=127.0.0.1` and `COOKIE_SECURE=true` in `.env`, run `docker compose up -d`,
 open the HTTPS address and choose **Add to Home Screen**. Do not forward the port on your router.
 
+## Behind a reverse proxy or on Dokploy
+
+Build the `Dockerfile`, route HTTPS to container port `8000` and set `COOKIE_SECURE=true`. Mount a
+**named volume at `/data`**, otherwise every deploy deletes your data. Run one replica and update it
+**stop-first**: two containers must not write to the same SQLite file.
+
+A login proxy such as Cloudflare Access works. When its sign-in expires, workouts are still saved on
+the phone and the app shows a **Sign in** button.
+
 ## A gym visit
 
 1. Home → **Start workout**. Tick off the warm-up.

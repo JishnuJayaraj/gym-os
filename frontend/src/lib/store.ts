@@ -1,6 +1,6 @@
 /** One small store. Workouts are saved on the device first and synced when the server answers. */
 import { useSyncExternalStore } from "react";
-import { api, ApiError } from "./api";
+import { api, ApiError, SignInExpired } from "./api";
 import { idb } from "./idb";
 import type { Library, Session } from "./types";
 
@@ -16,12 +16,13 @@ interface State {
   conflicts: Record<string, Session | null>;
   problem: string;
   online: boolean;
+  expired: boolean; // offline only because the login proxy wants a new sign-in
   rest: Rest | null;
 }
 
 let state: State = {
   ready: false, auth: "unknown", lib: null, sessions: [], dirty: [], deleted: [], conflicts: {}, problem: "",
-  online: true, rest: JSON.parse(localStorage.getItem("gym-rest") ?? "null"),
+  online: true, expired: false, rest: JSON.parse(localStorage.getItem("gym-rest") ?? "null"),
 };
 const listeners = new Set<() => void>();
 const sent: Record<string, string> = {}; // last payload per session, to recognise our own lost response
@@ -32,6 +33,7 @@ function set(patch: Partial<State>) {
 }
 export const useStore = () => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => state);
 export const getState = () => state;
+const unreachable = (error: unknown) => ({ online: false, expired: error instanceof SignInExpired });
 
 const storageFailed = () => set({ problem: "This browser could not save on the device. Keep the app open until it shows Synced." });
 const saveMeta = () => idb.set("meta", { dirty: state.dirty, deleted: state.deleted, sent }).catch(storageFailed);
@@ -145,11 +147,11 @@ async function runSync() {
         else throw error;
       }
     }
-    set({ online: true, problem: failure });
+    set({ online: true, expired: false, problem: failure });
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) set({ auth: "login" });
     else if (error instanceof ApiError) set({ problem: `Sync problem: ${error.message}` });
-    else set({ online: false });
+    else set(unreachable(error));
   }
 }
 
@@ -161,8 +163,8 @@ export async function resolveConflict(id: string, keep: "device" | "server") {
   if (keep === "device") {
     try {
       await push(id, true);
-    } catch {
-      set({ online: false });
+    } catch (error) {
+      set(unreachable(error));
     }
   } else if (server) {
     set({ sessions: state.sessions.map((s) => (s.id === id ? server : s)), dirty: state.dirty.filter((d) => d !== id) });
@@ -190,14 +192,14 @@ export async function refresh() {
     const keep = new Set(merged.map((s) => s.id));
     const gone = state.sessions.filter((s) => !keep.has(s.id));
     // Update memory before any await, so an edit made meanwhile is not overwritten.
-    set({ lib, sessions: merged, online: true });
+    set({ lib, sessions: merged, online: true, expired: false });
     for (const s of gone) await idb.deleteSession(s.id);
     for (const s of merged) if (!local.has(s.id)) await idb.putSession(s);
     await idb.set("lib", lib);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) set({ auth: "login" });
     else if (error instanceof ApiError) set({ problem: error.message });
-    else set({ online: false });
+    else set(unreachable(error));
   }
 }
 
@@ -221,10 +223,10 @@ export async function start() {
 export async function checkAuth() {
   try {
     const status = await api<{ configured: boolean; logged_in: boolean }>("/auth/status");
-    set({ auth: status.logged_in ? "ok" : status.configured ? "login" : "setup", online: true });
+    set({ auth: status.logged_in ? "ok" : status.configured ? "login" : "setup", online: true, expired: false });
     if (status.logged_in) await refresh();
-  } catch {
-    set({ online: false, auth: state.lib ? "ok" : "unknown" });
+  } catch (error) {
+    set({ ...unreachable(error), auth: state.lib ? "ok" : "unknown" });
   }
 }
 
@@ -248,7 +250,7 @@ export async function change(path: string, method: string, data?: unknown) {
     await refresh();
     return result;
   } catch (error) {
-    alert(error instanceof ApiError ? error.message : "No connection to the server. This change needs to be online.");
+    alert(error instanceof ApiError || error instanceof SignInExpired ? error.message : "No connection to the server. This change needs to be online.");
     throw error;
   }
 }
