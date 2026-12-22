@@ -2,12 +2,12 @@ import { Flame, Play, Trophy } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ExerciseDetail } from "../components/ExerciseDetail";
-import { useLib, useNames } from "../components/exercise";
+import { Thumb, useLib, useNames } from "../components/exercise";
 import { MuscleMap } from "../components/MuscleMap";
 import { Button, Card, Chip, Sheet } from "../components/ui";
 import { completed, day, estimateMinutes, muscleSets, nextWorkout, personalRecords, toUnit, volume, weekStart, weekStreak } from "../lib/logic";
 import { change, useStore } from "../lib/store";
-import { SyncBadge, useStartWorkout } from "./Workout";
+import { discardWorkout, SyncBadge, useStartWorkout } from "./Workout";
 
 export const niceDate = (value: string) =>
   new Date(value.length === 10 ? `${value}T12:00:00` : value).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
@@ -16,7 +16,7 @@ export default function Home() {
   const lib = useLib();
   const names = useNames();
   const { sessions } = useStore();
-  const start = useStartWorkout();
+  const [start, preview] = useStartWorkout();
   const [info, setInfo] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const active = sessions.find((s) => s.status === "active");
@@ -44,6 +44,7 @@ export default function Home() {
           <p className="text-xs font-semibold text-muted uppercase">In progress</p>
           <h2 className="mb-3 text-xl font-bold">{active.name}</h2>
           <Link to="/workout" className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent font-semibold text-accent-fg"><Play size={18} />Resume workout</Link>
+          <Button variant="ghost" className="mt-1 w-full" onClick={() => discardWorkout(active)}>Discard workout</Button>
         </Card>
       ) : next && template ? (
         <Card className="border-accent">
@@ -51,10 +52,13 @@ export default function Home() {
           <h2 className="text-xl font-bold">{template.name}</h2>
           <p className="mt-1 text-sm text-muted">About {estimateMinutes(template)} min · {template.slots.length} exercises</p>
           <p className="text-sm text-muted">{muscles.map((m) => names.muscle.get(m)).join(", ")}</p>
+          <div className="mt-3 flex gap-1.5 overflow-hidden" aria-hidden>
+            {template.slots.slice(0, 5).map((s, i) => { const e = names.exercise.get(s.exercise_id); return e && <Thumb key={i} exercise={e} className="aspect-square min-w-0 flex-1" />; })}
+          </div>
           <Button variant="primary" className="mt-3 h-14 w-full text-base" onClick={() => start(template.id, program!.id)}><Play size={20} />Start workout</Button>
           <div className="mt-2 flex justify-between">
             <span className="self-center text-xs text-muted">{program!.name}</span>
-            <Button variant="ghost" onClick={() => setMoving(true)}>Change day / workout</Button>
+            <Button variant="ghost" className="whitespace-nowrap" onClick={() => setMoving(true)}>Change</Button>
           </div>
         </Card>
       ) : (
@@ -108,6 +112,7 @@ export default function Home() {
         </Card>
       )}
       {info && <ExerciseDetail id={info} onClose={() => setInfo(null)} onOpen={setInfo} />}
+      {preview}
 
       {moving && program && next && (
         <Sheet title="Next session" onClose={() => setMoving(false)}>

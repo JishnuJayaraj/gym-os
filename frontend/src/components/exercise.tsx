@@ -3,6 +3,8 @@ import { useMemo, useState, type ReactNode } from "react";
 import { recommendable, search, substitutes } from "../lib/logic";
 import { change, useStore } from "../lib/store";
 import type { Exercise } from "../lib/types";
+import { movementFor } from "../lib/movements";
+import { ExerciseMotion } from "./ExerciseMotion";
 import { bestView, MuscleMap } from "./MuscleMap";
 import { Button, Chip, cx, Empty, Sheet, Tag } from "./ui";
 
@@ -19,7 +21,9 @@ export function useNames() {
 }
 
 export function Thumb({ exercise, className = "h-16 w-16" }: { exercise: Exercise; className?: string }) {
+  const drawn = !exercise.image && movementFor(exercise);
   const src = exercise.image || exercise.photos[0];
+  if (drawn) return <span className={cx("shrink-0 overflow-hidden rounded-xl bg-card2 p-0.5", className)}><ExerciseMotion exercise={exercise} still ratio={1} className="h-full w-full" /></span>;
   if (src) return <img src={src} alt="" loading="lazy" className={cx("shrink-0 rounded-xl bg-card2 object-cover", className)} />;
   return (
     <span className={cx("flex shrink-0 items-center justify-center rounded-xl bg-card2 p-1", className)}>

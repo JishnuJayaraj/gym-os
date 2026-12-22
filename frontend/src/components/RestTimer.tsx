@@ -34,12 +34,11 @@ export function RestTimer() {
   return (
     <div role="timer" className="overflow-hidden rounded-2xl border border-accent bg-card shadow-xl">
       <div className="h-1 bg-accent transition-[width] duration-300" style={{ width: `${Math.min(100, (left / rest.total) * 100)}%` }} />
-      <div className="flex items-center gap-1 p-2">
-        <div className="flex-1 pl-2">
-          <div className="text-[11px] font-medium text-muted uppercase">Rest</div>
-          <div className="text-3xl leading-none font-bold tabular-nums">{fmtDuration(left / 1000)}</div>
+      <div className="flex items-center gap-1 p-1">
+        <div className="flex flex-1 items-baseline gap-2 pl-3">
+          <div className="text-xs text-muted">Rest</div>
+          <div className="text-2xl leading-none font-bold tabular-nums">{fmtDuration(left / 1000)}</div>
         </div>
-        <Button onClick={() => add(15)}>+15</Button>
         <Button onClick={() => add(30)}>+30</Button>
         <Button aria-label={rest.left == null ? "Pause" : "Resume"}
           onClick={() => setRest(rest.left == null ? { ...rest, left } : { ...rest, left: null, endAt: Date.now() + rest.left })}>

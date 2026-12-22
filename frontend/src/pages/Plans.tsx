@@ -15,7 +15,7 @@ const KINDS = [["workout", "Workouts"], ["warmup", "Warm-ups"], ["cooldown", "Co
 
 export default function Plans() {
   const lib = useLib();
-  const start = useStartWorkout();
+  const [start, preview] = useStartWorkout();
   const [kind, setKind] = useState<Template["kind"]>("workout");
   const [editing, setEditing] = useState<Template | null>(null);
   const [program, setProgram] = useState<Program | null>(null);
@@ -73,6 +73,7 @@ export default function Plans() {
       ))}
       {editing && <TemplateEditor template={editing} onClose={() => setEditing(null)} />}
       {program && <ProgramEditor program={program} onClose={() => setProgram(null)} />}
+      {preview}
     </div>
   );
 }

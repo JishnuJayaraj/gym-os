@@ -4,10 +4,12 @@
 :root {
   --bg: #f5f6f8; --card: #ffffff; --card2: #eef0f4; --line: #e1e4ea; --text: #10131a;
   --muted: #586074; --accent: #4d7c0f; --accent-text: #ffffff; --muscle: #cfd4de; --primary: #dc2626; --secondary: #f59e0b;
+  --fig: #8b95a9; --fig-far: #b4bccb; --gear: #a3acbd; --pad: #c3cad6; --load: #4d7c0f;
 }
 .dark {
   --bg: #0b0d12; --card: #141821; --card2: #1d222e; --line: #272d3b; --text: #f2f4f8;
   --muted: #98a2b8; --accent: #a3e635; --accent-text: #14210a; --muscle: #333a4a; --primary: #f43f5e; --secondary: #fbbf24;
+  --fig: #c3ccde; --fig-far: #6b768d; --gear: #4b566c; --pad: #3d475b; --load: #a3e635;
 }
 @theme inline {
   --color-bg: var(--bg); --color-card: var(--card); --color-card2: var(--card2); --color-line: var(--line);

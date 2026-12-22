@@ -6,6 +6,7 @@ import { day, fmtWeight, makeEntry, performances, substitutes, buildSession } fr
 import { change, getState, saveSession, useStore } from "../lib/store";
 import type { Exercise } from "../lib/types";
 import { FavoriteButton, useLib, useNames } from "./exercise";
+import { ExerciseMotion } from "./ExerciseMotion";
 import { MuscleMap } from "./MuscleMap";
 import { Button, Chip, Sheet, Tag } from "./ui";
 
@@ -98,12 +99,11 @@ export function ExerciseDetail({ id, onClose, onOpen, onEdit }: { id: string; on
   return (
     <Sheet title={exercise.name} onClose={onClose}>
       <div className="space-y-5">
+        <div className="overflow-hidden rounded-2xl bg-card2"><ExerciseMotion exercise={exercise} className="h-60 w-full" /></div>
         {exercise.image && <img src={exercise.image} alt={exercise.name} className="w-full rounded-2xl" />}
         <Photos exercise={exercise} />
-        <MuscleMap primary={exercise.primary} secondary={exercise.secondary} names={names.muscle} className="mx-auto h-64 w-full" />
-        {!exercise.image && !exercise.photos.length && (
-          <p className="text-center text-xs text-muted">The diagram shows the muscles worked. It is not a demonstration of technique.</p>
-        )}
+        <MuscleMap primary={exercise.primary} secondary={exercise.secondary} names={names.muscle} className="mx-auto h-44 w-full" />
+        <p className="text-center text-xs text-muted">Red: main muscles · Amber: also working. The animation shows the movement; your machine may look different.</p>
         <div className="flex flex-wrap items-center gap-1">
           <Tag>{names.equipment.get(exercise.equipment)}</Tag><Tag>{exercise.pattern.replace(/_/g, " ")}</Tag>
           <Tag>{exercise.mechanic}</Tag><Tag>{exercise.difficulty}</Tag>{exercise.unilateral && <Tag>one side at a time</Tag>}

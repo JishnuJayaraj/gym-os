@@ -38,10 +38,10 @@ the phone and the app shows a **Sign in** button.
 
 ## A gym visit
 
-1. Home → **Start workout**. Tick off the warm-up.
-2. For each exercise: pick the machine (**Which machine?**, once), check the weight, tap ✓.
-3. The rest timer starts by itself. **Swap** if a machine is taken.
-4. **Finish** → **Finish & save**.
+1. Home → **Start workout** shows the exercises; **Start now** begins. Tick off the warm-up.
+2. For each exercise: watch the figure, check weight and reps, tap **Done**. Tap the figure for details.
+3. The rest timer starts by itself. **⋯** has the rest: swap, which machine, extra sets, skip.
+4. **Finish** → **Finish & save**. The **✕** ends a workout at any point; it asks only if sets would be lost.
 
 Last time's weights are filled in. When every set reaches the top of the rep range, the app
 suggests the next weight step; it never changes anything without your tap.
@@ -62,7 +62,9 @@ when you return. iPhones do not support vibration from web apps.
 
 ## Exercise pictures
 
-The app ships with its own muscle diagrams. They show **which muscles work, not technique**.
+The app draws an animated figure for every exercise, with the working muscles lit. Similar exercises
+share an animation, so it shows **the movement, not every detail of your machine**. The poses are in
+`frontend/src/lib/movements.ts`. Phones set to reduce motion show a still picture.
 You can add your own photo to any exercise or machine. Optionally, on your own server:
 
 ```bash

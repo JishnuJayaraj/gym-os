@@ -28,9 +28,31 @@ const SHOTS = process.env.SHOTS;
   await noSideScroll("home");
   await shot("1-home");
 
+  // Looking at a workout does not start it.
   await page.getByRole("button", { name: "Start workout" }).click();
-  await page.getByRole("heading", { name: "Warm-up" }).waitFor();
+  await page.getByRole("button", { name: "Start now" }).waitFor();
+  await shot("1b-preview");
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Start workout" }).waitFor();
+
+  // Started by accident: one tap on the cross ends it, from any step.
+  const begin = async () => { await page.getByRole("button", { name: "Start now" }).click(); await page.getByRole("heading", { name: "Warm-up" }).waitFor(); };
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await begin();
+  await shot("1c-warmup");
+  await page.getByRole("button", { name: "End workout" }).click();
+  await page.getByRole("button", { name: "Start workout" }).waitFor();
+  assert.equal(dialogs.length, 0, "ending an empty workout must not ask");
+
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await begin();
   await page.getByRole("button", { name: "Start exercises" }).click();
+  await page.getByRole("img", { name: "Animation: Leg Press" }).waitFor();
+  assert.ok(await page.locator("svg animate").count() > 10, "the figure moves");
+  await noSideScroll("exercise");
+  const fits = await page.evaluate(() => document.querySelector('[aria-label="Complete warm-up 1"]').getBoundingClientRect().bottom - [...document.querySelectorAll('nav[aria-label="Main"]')].at(-1).getBoundingClientRect().top);
+  assert.ok(fits <= 0, `the Done button is ${fits}px below the fold`);
+  await shot("2a-exercise");
   await page.getByLabel("Weight, warm-up 1").fill("20");
   await page.getByRole("button", { name: "Complete warm-up 1" }).click();
   await page.getByRole("button", { name: "Skip rest" }).click();
@@ -46,6 +68,8 @@ const SHOTS = process.env.SHOTS;
   await shot("2-workout");
   await noSideScroll("workout");
   await page.reload();
+  await page.getByText("All sets done").waitFor();
+  await page.getByRole("button", { name: "Show set 3" }).click();
   await page.getByRole("button", { name: "Undo set 3" }).waitFor();
   await page.getByRole("timer").waitFor();
   await page.getByRole("status").filter({ hasText: "Saved on phone" }).first().waitFor();
@@ -53,12 +77,17 @@ const SHOTS = process.env.SHOTS;
   await synced();
 
   await page.getByRole("button", { name: "Skip rest" }).click();
-  await page.getByRole("button", { name: "Swap" }).click();
+  await page.getByRole("button", { name: "More options" }).click();
+  await shot("3a-more");
+  await page.getByRole("button", { name: "Swap exercise" }).click();
   await page.getByRole("dialog").getByRole("heading", { name: "Same movement" }).or(page.getByRole("dialog").getByRole("heading", { name: "Your choices for this slot" })).first().waitFor();
   await shot("3-swap");
   await page.getByRole("button", { name: "Close" }).click();
 
-  await page.getByRole("navigation", { name: "Workout steps" }).getByRole("button", { name: "Finish" }).click();
+  // With completed sets the cross asks first.
+  await page.getByRole("button", { name: "End workout" }).click();
+  await page.getByRole("button", { name: "Keep going" }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await page.getByRole("button", { name: "Finish & save" }).click();
   await page.getByText("Workout saved").waitFor();
   await synced();
@@ -77,16 +106,20 @@ const SHOTS = process.env.SHOTS;
   // Second time round, last weights are prefilled.
   await nav("Workout");
   await page.getByRole("button", { name: /Full Body A/ }).click();
+  await begin();
   await page.getByRole("button", { name: "Start exercises" }).click();
+  await page.getByRole("button", { name: "Show set 1" }).click();
   assert.equal(await page.getByLabel("Weight, set 1").inputValue(), "42.5");
+  await page.getByRole("button", { name: "More options" }).click();
   await page.getByRole("button", { name: "Which machine?" }).click();
   await page.getByRole("button", { name: "Add this machine" }).click();
-  await page.getByLabel("Name").fill("Leg press by the window");
-  await page.getByLabel("Seat").fill("4");
+  await page.getByLabel("Name", { exact: true }).fill("Leg press by the window");
+  await page.getByLabel("Seat", { exact: true }).fill("4");
   await page.getByRole("button", { name: "Save machine" }).click();
-  await page.getByRole("button", { name: "Leg press by the window" }).waitFor();
-  await page.getByRole("navigation", { name: "Workout steps" }).getByRole("button", { name: "Finish" }).click();
+  await page.getByText("Leg press by the window · Seat 4").waitFor();
+  await nav("Home");
   await page.getByRole("button", { name: "Discard workout" }).click();
+  await page.getByRole("button", { name: "Start workout" }).waitFor();
   await synced();
 
   await nav("Library");

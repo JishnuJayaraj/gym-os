@@ -1,12 +1,12 @@
-import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, ChevronDown, Info, Minus, Plus, SkipForward, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, CircleAlert, Dumbbell, Ellipsis, Info, Minus, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { ExerciseDetail, Instructions, setSummary } from "../components/ExerciseDetail";
+import { ExerciseDetail, setSummary } from "../components/ExerciseDetail";
 import { ExercisePicker, Thumb, useLib, useNames } from "../components/exercise";
 import { MachineForm } from "./Machines";
-import { MuscleMap } from "../components/MuscleMap";
+import { ExerciseMotion } from "../components/ExerciseMotion";
 import { RestTimer } from "../components/RestTimer";
-import { Button, Card, Chip, cx, NumberInput, Sheet } from "../components/ui";
+import { Button, Card, cx, NumberInput, Sheet } from "../components/ui";
 import { unlockAudio } from "../lib/device";
 import {
   buildSession, estimateMinutes, fmtDuration, fromUnit, increment, makeEntry, makeSets, performances, personalRecords,
@@ -15,22 +15,64 @@ import {
 import { change, getState, removeSession, saveSession, setRest, useStore } from "../lib/store";
 import type { ChecklistItem, Session, SessionExercise, WorkoutSet } from "../lib/types";
 
+/** Opens a preview first, so that no workout starts by accident. Render the returned sheet. */
 export function useStartWorkout() {
-  const lib = useLib();
   const navigate = useNavigate();
-  return (templateId: string | null, programId: string | null) => {
-    const { sessions } = getState();
+  const [preview, setPreview] = useState<{ templateId: string | null; programId: string | null } | null>(null);
+  const open = (templateId: string | null, programId: string | null) => {
+    if (getState().sessions.some((s) => s.status === "active")) navigate("/workout");
+    else setPreview({ templateId, programId });
+  };
+  return [open, preview && <Preview {...preview} onClose={() => setPreview(null)} />] as const;
+}
+
+function Preview({ templateId, programId, onClose }: { templateId: string | null; programId: string | null; onClose: () => void }) {
+  const lib = useLib();
+  const names = useNames();
+  const navigate = useNavigate();
+  const template = lib.templates.find((t) => t.id === templateId) ?? null;
+  const begin = () => {
     unlockAudio();
-    if (sessions.some((s) => s.status === "active")) {
-      alert("You already have a workout in progress. Finish or discard it first.");
-    } else {
-      const template = lib.templates.find((t) => t.id === templateId) ?? null;
-      saveSession(buildSession(lib, sessions, template, programId));
-      localStorage.setItem("gym-step", template ? "-1" : "0");
-      setRest(null);
-    }
+    saveSession(buildSession(lib, getState().sessions, template, programId));
+    localStorage.setItem("gym-step", template ? "-1" : "0");
+    setRest(null);
+    onClose();
     navigate("/workout");
   };
+  return (
+    <Sheet title={template?.name ?? "Empty workout"} onClose={onClose}>
+      {template ? (
+        <>
+          <p className="text-sm text-muted">{template.slots.length} exercises · about {estimateMinutes(template)} min</p>
+          <ul className="my-3 divide-y divide-line">
+            {template.slots.map((slot, i) => {
+              const e = names.exercise.get(slot.exercise_id);
+              return e && (
+                <li key={i} className="flex items-center gap-3 py-2">
+                  <Thumb exercise={e} className="h-14 w-14" />
+                  <span className="min-w-0 flex-1 text-sm font-medium">{e.name}</span>
+                  <span className="shrink-0 text-xs text-muted">{e.tracking === "timed" || e.tracking === "cardio" ? `${slot.sets} × time` : `${slot.sets} × ${slot.rep_min}–${slot.rep_max}`}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : <p className="mb-4 text-sm text-muted">Add exercises as you go.</p>}
+      <div className="sticky -bottom-4 -mx-4 -mb-4 bg-bg px-4 pt-2 pb-4">
+        <Button variant="primary" className="h-14 w-full text-base" onClick={begin}><Play size={20} />Start now</Button>
+      </div>
+    </Sheet>
+  );
+}
+
+const hasDoneSets = (session: Session) => session.exercises.some((e) => e.sets.some((s) => s.done));
+
+/** Asks only when completed sets would be lost. Returns whether the workout is gone. */
+export function discardWorkout(session: Session): boolean {
+  if (hasDoneSets(session) && !confirm("Discard this workout? All its sets will be deleted.")) return false;
+  removeSession(session.id);
+  setRest(null);
+  return true;
 }
 
 export default function Workout() {
@@ -43,7 +85,7 @@ export default function Workout() {
 
 function Chooser() {
   const lib = useLib();
-  const start = useStartWorkout();
+  const [start, preview] = useStartWorkout();
   const program = lib.programs.find((p) => p.id === lib.settings.active_program_id);
   const mine = program?.days.map((d) => d.template_id) ?? [];
   const templates = lib.templates.filter((t) => t.kind === "workout" && !t.archived)
@@ -62,6 +104,7 @@ function Chooser() {
           <ChevronRight className="shrink-0 text-muted" />
         </button>
       ))}
+      {preview}
     </div>
   );
 }
@@ -92,6 +135,8 @@ function Active({ session, onFinish }: { session: Session; onFinish: (s: Session
   const names = useNames();
   const [step, setStepState] = useState(() => Number(localStorage.getItem("gym-step") ?? 0));
   const [adding, setAdding] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const navigate = useNavigate();
   useWakeLock(lib.settings.keep_awake);
   const count = session.exercises.length;
   const current = Math.max(-1, Math.min(step, count));
@@ -100,12 +145,10 @@ function Active({ session, onFinish }: { session: Session; onFinish: (s: Session
   const saveEntry = (entry: SessionExercise) => save({ exercises: session.exercises.map((e) => (e.id === entry.id ? entry : e)) });
 
   const planned = session.exercises.filter((e) => !e.skipped).flatMap((e) => e.sets.filter((s) => !s.warmup));
-  const progress = planned.length ? planned.filter((s) => s.done).length / planned.length : 0;
 
   const finish = () => {
     const open = planned.filter((s) => !s.done).length;
-    const any = session.exercises.some((e) => e.sets.some((s) => s.done));
-    if (!any) return alert("No completed sets yet. Tick at least one set, or discard the workout.");
+    if (!hasDoneSets(session)) return alert("No completed sets yet. Tick at least one set, or discard the workout.");
     if (open && !confirm(`${open} planned sets are not ticked. They will not be saved. Finish anyway?`)) return;
     const done: Session = {
       ...session, status: "completed", ended_at: new Date().toISOString(),
@@ -117,32 +160,38 @@ function Active({ session, onFinish }: { session: Session; onFinish: (s: Session
       void change("/settings", "PUT", { ...lib.settings, next_day_index: null, next_date: null }).catch(() => {});
     onFinish(done);
   };
-  const discard = () => {
-    if (!confirm("Discard this workout? All its sets will be deleted.")) return;
-    removeSession(session.id);
-    setRest(null);
-  };
+  const discard = () => { if (discardWorkout(session)) navigate("/"); };
 
   const entry = session.exercises[current];
   return (
     <div className="pb-28">
-      <div className="sticky top-0 z-20 -mx-4 border-b border-line bg-bg/95 px-4 pt-2 pb-2 backdrop-blur">
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="truncate font-semibold">{session.name}</span>
-          <span className="flex items-center gap-3 text-muted"><Elapsed since={session.started_at} /><SyncBadge /></span>
+      <div className="sticky top-0 z-20 -mx-4 bg-bg/95 px-4 pt-1 pb-1 backdrop-blur">
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" className="-ml-3 !px-3" aria-label="End workout" onClick={() => (hasDoneSets(session) ? setLeaving(true) : discard())}><X size={22} /></Button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{session.name}</p>
+            <p className="flex items-center gap-2 text-xs text-muted"><Elapsed since={session.started_at} /><SyncBadge /></p>
+          </div>
+          {current !== count && <Button className="!min-h-10 shrink-0" onClick={() => setStep(count)}>Finish</Button>}
         </div>
-        <div className="mt-2 h-1.5 rounded-full bg-card2"><div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${progress * 100}%` }} /></div>
-        <nav aria-label="Workout steps" className="mt-2 flex gap-1.5 overflow-x-auto">
-          <Chip active={current === -1} onClick={() => setStep(-1)}>Warm-up</Chip>
-          {session.exercises.map((e, i) => {
-            const done = e.sets.filter((s) => !s.warmup).every((s) => s.done);
-            return <Chip key={e.id} active={current === i} onClick={() => setStep(i)}>{e.skipped ? "–" : done ? "✓" : i + 1}</Chip>;
+        <nav aria-label="Workout steps" className="flex">
+          {[-1, ...session.exercises.keys(), count].map((i) => {
+            const e = session.exercises[i];
+            const work = e?.sets.filter((s) => !s.warmup) ?? [];
+            const share = i === -1 ? Number(current > -1) : !e ? 0 : e.skipped ? 0 : work.filter((s) => s.done).length / (work.length || 1);
+            const label = i === -1 ? "Warm-up" : e ? `Exercise ${i + 1}: ${names.exercise.get(e.exercise_id)?.name ?? ""}` : "Cool-down";
+            return (
+              <button key={i} type="button" aria-label={label} aria-current={current === i ? "step" : undefined} onClick={() => setStep(i)} className="flex h-8 min-w-0 flex-1 items-center px-0.5">
+                <span className={cx("block w-full overflow-hidden rounded-full bg-card2 transition-[height]", current === i ? "h-2.5 ring-1 ring-accent" : "h-1.5")}>
+                  <span className="block h-full rounded-full bg-accent" style={{ width: `${share * 100}%` }} />
+                </span>
+              </button>
+            );
           })}
-          <Chip active={current === count} onClick={() => setStep(count)}>Finish</Chip>
         </nav>
       </div>
 
-      <div className="mt-4 space-y-3">
+      <div className="mt-2 space-y-3">
         {current === -1 && (
           <>
             <Checklist title="Warm-up" items={session.warmup} onChange={(warmup) => save({ warmup })} />
@@ -155,9 +204,9 @@ function Active({ session, onFinish }: { session: Session; onFinish: (s: Session
         {entry && (
           <div className="flex gap-2">
             <Button aria-label="Previous" onClick={() => setStep(current - 1)}><ChevronLeft size={18} /></Button>
-            <button type="button" onClick={() => setStep(current + 1)} className="flex min-h-14 flex-1 items-center justify-between rounded-xl border border-line bg-card px-4 text-left">
-              <span><span className="block text-[11px] text-muted uppercase">Next</span>
-                <span className="text-sm font-semibold">{names.exercise.get(session.exercises[current + 1]?.exercise_id)?.name ?? "Cool-down & finish"}</span></span>
+            <button type="button" onClick={() => setStep(current + 1)} className={cx("flex min-h-14 min-w-0 flex-1 items-center justify-between rounded-xl border px-4 text-left", entry.skipped || entry.sets.every((s) => s.done) ? "border-accent bg-accent text-accent-fg" : "border-line bg-card")}>
+              <span className="min-w-0"><span className="block text-xs opacity-70">Next</span>
+                <span className="block truncate text-sm font-semibold">{names.exercise.get(session.exercises[current + 1]?.exercise_id)?.name ?? "Cool-down & finish"}</span></span>
               <ChevronRight size={18} />
             </button>
           </div>
@@ -178,6 +227,15 @@ function Active({ session, onFinish }: { session: Session; onFinish: (s: Session
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-2xl px-3 lg:bottom-4"><RestTimer /></div>
+      {leaving && (
+        <Sheet title="End workout?" onClose={() => setLeaving(false)}>
+          <div className="space-y-2">
+            <Button variant="primary" className="h-14 w-full text-base" onClick={() => { setLeaving(false); finish(); }}><Check size={20} />Finish & save</Button>
+            <Button className="h-12 w-full" onClick={() => setLeaving(false)}>Keep going</Button>
+            <Button variant="danger" className="h-12 w-full" onClick={discard}><Trash2 size={16} />Discard workout</Button>
+          </div>
+        </Sheet>
+      )}
       {adding && <ExercisePicker title="Add exercise" onClose={() => setAdding(false)} onPick={(id) => {
         save({ exercises: [...session.exercises, makeEntry(lib, sessions_(), id)] });
         setStep(count);
@@ -216,12 +274,14 @@ function Checklist({ title, items, onChange }: { title: string; items: Checklist
                 className={cx("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border", item.done ? "border-accent bg-accent text-accent-fg" : "border-line bg-card2")}>
                 {item.done && <Check size={20} />}
               </button>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium">{e.name}</div>
-                <div className="text-xs text-muted">{item.detail}</div>
-              </div>
+              <button type="button" aria-label={`How to: ${e.name}`} onClick={() => setInfo(e.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                <Thumb exercise={e} className="h-14 w-14" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{e.name}</span>
+                  <span className="block text-xs text-muted">{item.detail}</span>
+                </span>
+              </button>
               {e.category === "cardio" && <Button variant="ghost" aria-label="Choose another machine" onClick={() => setSwap(i)}><ArrowRightLeft size={18} /></Button>}
-              <Button variant="ghost" aria-label={`How to: ${e.name}`} onClick={() => setInfo(e.id)}><Info size={18} /></Button>
             </li>
           );
         })}
@@ -238,8 +298,26 @@ function Checklist({ title, items, onChange }: { title: string; items: Checklist
   );
 }
 
-function Adjust({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return <Button aria-label={label} className="h-12 flex-1 !px-1 text-base font-semibold" onClick={onClick}>{children}</Button>;
+const STEP_INPUT = "!min-h-10 !border-0 !bg-transparent !p-0 text-center !text-2xl font-bold";
+
+/** A large number with − and + beside it, easy to hit between sets. */
+function Stepper({ label, less, more, onStep, children }: { label: string; less: string; more: string; onStep: (direction: 1 | -1) => void; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center rounded-2xl bg-card2 p-1">
+      <Button aria-label={less} className="h-14 w-11 shrink-0 !bg-card !px-0" onClick={() => onStep(-1)}><Minus size={20} /></Button>
+      <div className="min-w-0 flex-1 text-center">{children}<p className="-mt-1.5 truncate text-xs text-muted">{label}</p></div>
+      <Button aria-label={more} className="h-14 w-11 shrink-0 !bg-card !px-0" onClick={() => onStep(1)}><Plus size={20} /></Button>
+    </div>
+  );
+}
+
+function Option({ icon, value, pressed, onClick, children }: { icon: React.ReactNode; value?: string; pressed?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Button aria-pressed={pressed} onClick={onClick} className={cx("w-full !justify-start !gap-3 min-h-12", pressed && "!border-accent")}>
+      {icon}<span className="flex-1 text-left">{children}</span>
+      {pressed ? <Check size={18} /> : value && <span className="max-w-[45%] truncate text-xs text-muted">{value}</span>}
+    </Button>
+  );
 }
 
 function ExerciseStep({ session, entry, onChange, onRemove, onSkip }: {
@@ -248,8 +326,8 @@ function ExerciseStep({ session, entry, onChange, onRemove, onSkip }: {
   const lib = useLib();
   const names = useNames();
   const { sessions } = useStore();
-  const [sheet, setSheet] = useState<"swap" | "info" | "machine" | "newMachine" | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [sheet, setSheet] = useState<"swap" | "info" | "machine" | "newMachine" | "more" | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const exercise = names.exercise.get(entry.exercise_id);
   if (!exercise) return <Card>This exercise no longer exists.</Card>;
@@ -266,6 +344,8 @@ function ExerciseStep({ session, entry, onChange, onRemove, onSkip }: {
   const machines = lib.equipment.filter((m) => !m.archived);
   const next = entry.sets.find((s) => !s.done);
   const started = entry.sets.some((s) => s.done);
+  const shown = entry.sets.find((s) => s.id === chosen) ?? next;
+  const setName = (set: WorkoutSet) => `${set.warmup ? "warm-up" : "set"} ${entry.sets.filter((s) => s.warmup === set.warmup).indexOf(set) + 1}`;
 
   /** A new weight carries forward to the open sets that had the same old weight. */
   const update = (id: string, patch: Partial<WorkoutSet>) => {
@@ -279,9 +359,11 @@ function ExerciseStep({ session, entry, onChange, onRemove, onSkip }: {
   };
   const toggle = (set: WorkoutSet) => {
     unlockAudio();
+    setChosen(set.id);
     if (set.done) return update(set.id, { done: false, done_at: null });
     if (weighted && set.weight_kg == null) return alert("Enter the weight first. Use 0 if there is none.");
     if (!timed && !set.reps) return alert("Enter the repetitions first.");
+    setChosen(null); // the next open set comes up by itself
     update(set.id, { done: true, done_at: new Date().toISOString() });
     if (lib.settings.auto_rest && entry.rest_s && !timed) {
       const ms = (set.warmup ? Math.min(60, entry.rest_s) : entry.rest_s) * 1000;
@@ -289,9 +371,9 @@ function ExerciseStep({ session, entry, onChange, onRemove, onSkip }: {
     }
   };
   const bump = (field: "weight_kg" | "reps" | "seconds", delta: number) => {
-    if (!next) return;
-    if (field === "weight_kg") update(next.id, { weight_kg: fromUnit(Math.max(0, Math.round((toUnit(next.weight_kg ?? 0, unit) + delta) * 100) / 100), unit) });
-    else update(next.id, { [field]: Math.max(0, (next[field] ?? 0) + delta) });
+    if (!shown) return;
+    if (field === "weight_kg") update(shown.id, { weight_kg: fromUnit(Math.max(0, Math.round((toUnit(shown.weight_kg ?? 0, unit) + delta) * 100) / 100), unit) });
+    else update(shown.id, { [field]: Math.max(0, (shown[field] ?? 0) + delta) });
   };
   const applyWeight = (kg: number) => {
     onChange({ ...entry, sets: entry.sets.map((s) => (s.done || s.warmup ? s : { ...s, weight_kg: kg, reps: suggestion?.action === "increase" ? entry.rep_min : s.reps })) });
@@ -320,123 +402,138 @@ function ExerciseStep({ session, entry, onChange, onRemove, onSkip }: {
     setSheet(null);
   };
 
+  const addSet = () => {
+    const last = entry.sets[entry.sets.length - 1];
+    const set = last ? { ...last, id: uid(), warmup: false, done: false, done_at: null, rir: null }
+      : makeSets(exercise, { sets: 1, rep_min: entry.rep_min, warmup_sets: 0, duration_s: 0 }, previous, step)[0];
+    onChange({ ...entry, sets: [...entry.sets, set] });
+  };
+  const addWarmup = () => {
+    const top = entry.sets.find((s) => !s.warmup)?.weight_kg;
+    const warm: WorkoutSet = { id: uid(), warmup: true, weight_kg: top ? Math.round(top / 2 / step) * step : null, reps: 10, rir: null, seconds: null, distance_m: null, done: false, done_at: null };
+    onChange({ ...entry, sets: [warm, ...entry.sets] });
+  };
+  const before = shown && !shown.warmup ? previous[entry.sets.filter((s) => !s.warmup).indexOf(shown)] : undefined;
+  const lastWork = [...entry.sets].reverse().find((s) => s.done && !s.warmup);
+
   return (
     <>
-      <Card>
-        <div className="flex gap-3">
-          <button type="button" onClick={() => setSheet("info")} aria-label="Exercise details"><Thumb exercise={exercise} className="h-24 w-24" /></button>
+      <Card className="overflow-hidden !p-0">
+        <button type="button" onClick={() => setSheet("info")} aria-label="Exercise details" className="relative block w-full bg-card2">
+          {exercise.image ? <img src={exercise.image} alt={exercise.name} className="h-[clamp(8rem,22dvh,15rem)] w-full object-cover" />
+            : <ExerciseMotion exercise={exercise} ratio={1.8} className="h-[clamp(8rem,22dvh,15rem)] w-full" />}
+          <Info size={18} className="absolute top-3 right-3 text-muted" />
+        </button>
+        <div className="flex items-start gap-2 px-4 py-3">
           <div className="min-w-0 flex-1">
             <h2 className="text-xl leading-tight font-bold">{exercise.name}</h2>
-            <p className="text-xs text-muted">{exercise.primary.map((m) => names.muscle.get(m)).join(", ")}</p>
-            <p className="mt-1 text-sm font-medium">
-              {timed ? `${entry.sets_target} × time` : `${entry.sets_target} × ${entry.rep_min}–${entry.rep_max}`} · {entry.rir_target} reps in reserve
+            <p className="mt-0.5 text-sm text-muted">
+              {timed ? `${entry.sets_target} × time` : `${entry.sets_target} × ${entry.rep_min}–${entry.rep_max}`}
+              {!timed && ` · stop with ${entry.rir_target} reps left`}
             </p>
+            {machine && (
+              <p className="mt-1 text-sm">
+                {[machine.name, machine.seat && `Seat ${machine.seat}`, machine.backrest && `Backrest ${machine.backrest}`, machine.handle && `Handle ${machine.handle}`, machine.notes].filter(Boolean).join(" · ")}
+              </p>
+            )}
+            {entry.notes && <p className="mt-1 text-sm text-muted">📝 {entry.notes}</p>}
           </div>
+          <Button variant="ghost" className="-mt-1 -mr-3 !px-3" aria-label="More options" onClick={() => setSheet("more")}><Ellipsis size={22} /></Button>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={() => setSheet("swap")}><ArrowRightLeft size={16} />Swap</Button>
-          <Button onClick={() => setSheet("machine")} className="max-w-full"><span className="truncate">{machine ? machine.name : "Which machine?"}</span><ChevronDown size={16} /></Button>
-          <Button onClick={() => setExpanded(!expanded)} aria-expanded={expanded}><Info size={16} />How to</Button>
-        </div>
-        {machine && (machine.seat || machine.backrest || machine.handle || machine.notes) && (
-          <p className="mt-2 rounded-xl bg-card2 p-2 text-sm">
-            {[machine.seat && `Seat ${machine.seat}`, machine.backrest && `Backrest ${machine.backrest}`, machine.handle && `Handle ${machine.handle}`, machine.notes].filter(Boolean).join(" · ")}
-          </p>
-        )}
-        {!expanded && exercise.steps[0] && <p className="mt-2 line-clamp-2 text-sm text-muted">{exercise.steps[0]}</p>}
-        {expanded && (
-          <div className="mt-3 space-y-3">
-            <MuscleMap primary={exercise.primary} secondary={exercise.secondary} className="mx-auto h-44 w-full" />
-            <Instructions exercise={exercise} />
-          </div>
-        )}
-        {entry.notes && <p className="mt-2 text-sm text-muted">📝 {entry.notes}</p>}
       </Card>
 
-      {suggestion && !dismissed && !started && (
-        <Card className="border-accent">
-          <p className="text-sm font-semibold">
-            {suggestion.action === "increase" ? "Ready to progress" : suggestion.action === "reduce" ? "Consider going lighter" : "Keep the weight"}
-            : {toUnit(suggestion.weight_kg, unit)} {unit}
-          </p>
-          <p className="mt-1 text-sm text-muted">{suggestion.reason}</p>
+      {suggestion && suggestion.action !== "keep" && !dismissed && !started && (
+        <Card className="border-accent !p-3">
+          <p className="text-sm">{suggestion.reason}</p>
           <div className="mt-2 flex gap-2">
-            {suggestion.action !== "keep" && <Button variant="primary" onClick={() => applyWeight(suggestion.weight_kg)}>Use {toUnit(suggestion.weight_kg, unit)} {unit}</Button>}
-            <Button onClick={() => setDismissed(true)}>{suggestion.action === "keep" ? "OK" : "Keep my weight"}</Button>
+            <Button variant="primary" onClick={() => applyWeight(suggestion.weight_kg)}>Use {toUnit(suggestion.weight_kg, unit)} {unit}</Button>
+            <Button onClick={() => setDismissed(true)}>Keep my weight</Button>
           </div>
         </Card>
       )}
 
-      <Card className={cx("!p-2", entry.skipped && "opacity-50")}>
-        <div className="grid grid-cols-[2rem_1fr_4.5rem_4.5rem_3rem] items-center gap-1.5 px-1 pb-1 text-[11px] font-semibold text-muted uppercase">
-          <span>Set</span><span>Previous</span><span className="text-center">{timed ? "Sec" : weighted ? (exercise.tracking === "assisted" ? "Assist" : unit) : ""}</span>
-          <span className="text-center">{timed ? "Metres" : "Reps"}</span><span />
-        </div>
-        {entry.sets.map((set) => {
-          const index = entry.sets.filter((s) => s.warmup === set.warmup).indexOf(set);
-          const before = set.warmup ? undefined : previous[index];
-          const which = `${set.warmup ? "warm-up" : "set"} ${index + 1}`;
-          return (
-            <div key={set.id} data-testid="set-row" className={cx("grid grid-cols-[2rem_1fr_4.5rem_4.5rem_3rem] items-center gap-1.5 rounded-xl p-1", set.done && "bg-emerald-500/15", set === next && "ring-1 ring-accent")}>
-              <span className="text-center text-sm font-bold">{set.warmup ? "W" : index + 1}</span>
-              <span className="truncate text-xs text-muted">{before ? setSummary({ ...before }, unit).replace(` ${unit}`, "") : "–"}</span>
-              {timed ? <NumberInput label={`Seconds, ${which}`} className="!px-1 text-center" value={set.seconds} onChange={(v) => update(set.id, { seconds: v })} />
-                : weighted ? <NumberInput label={`Weight, ${which}`} decimal className="!px-1 text-center text-lg font-bold" value={set.weight_kg == null ? null : toUnit(set.weight_kg, unit)} onChange={(v) => update(set.id, { weight_kg: v == null ? null : fromUnit(v, unit) })} />
-                : <span />}
-              {timed ? <NumberInput label={`Metres, ${which}`} className="!px-1 text-center" value={set.distance_m} onChange={(v) => update(set.id, { distance_m: v })} />
-                : <NumberInput label={`Reps, ${which}`} className="!px-1 text-center text-lg font-bold" value={set.reps} onChange={(v) => update(set.id, { reps: v })} />}
-              <button type="button" aria-label={`${set.done ? "Undo" : "Complete"} ${which}`} aria-pressed={set.done} onClick={() => toggle(set)}
-                className={cx("flex h-12 w-12 items-center justify-center rounded-xl border", set.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-line bg-card2 text-muted")}>
-                <Check size={22} />
+      {entry.skipped ? (
+        <Card className="text-center"><p className="mb-3 text-sm text-muted">Skipped today.</p><Button className="w-full" onClick={onSkip}>Do it after all</Button></Card>
+      ) : (
+        <Card>
+          <div className="flex gap-1.5" role="group" aria-label="Sets">
+            {entry.sets.map((set) => (
+              <button key={set.id} type="button" data-testid="set-row" aria-label={`Show ${setName(set)}`} aria-pressed={set === shown} onClick={() => setChosen(set.id)}
+                className={cx("flex h-11 min-w-0 flex-1 items-center justify-center rounded-xl border text-sm font-semibold",
+                  set.done ? "border-transparent bg-accent text-accent-fg" : "border-line bg-card2 text-muted", set === shown && "ring-2 ring-accent ring-offset-2 ring-offset-card")}>
+                {set.done ? <Check size={18} /> : set.warmup ? "W" : setName(set).slice(4)}
               </button>
-            </div>
-          );
-        })}
-
-        {next && !entry.skipped && (
-          <div className="mt-2 flex gap-1.5">
-            {weighted && <><Adjust label="Less weight" onClick={() => bump("weight_kg", -stepShown)}><Minus size={14} />{stepShown}</Adjust>
-              <Adjust label="More weight" onClick={() => bump("weight_kg", stepShown)}><Plus size={14} />{stepShown}</Adjust></>}
-            {timed ? <><Adjust label="Less time" onClick={() => bump("seconds", -15)}>−15 s</Adjust><Adjust label="More time" onClick={() => bump("seconds", 15)}>+15 s</Adjust></>
-              : <><Adjust label="One rep less" onClick={() => bump("reps", -1)}>−1 rep</Adjust><Adjust label="One rep more" onClick={() => bump("reps", 1)}>+1 rep</Adjust></>}
+            ))}
           </div>
-        )}
 
-        {!timed && entry.sets.some((s) => s.done && !s.warmup) && (() => {
-          const last = [...entry.sets].reverse().find((s) => s.done && !s.warmup)!;
-          return (
-            <div className="mt-3 px-1">
-              <p className="mb-1 text-xs text-muted">Last set: how many more reps could you have done? (optional)</p>
-              <div className="flex gap-1.5">
-                {[0, 1, 2, 3, 4].map((r) => <Chip key={r} active={last.rir === r} onClick={() => update(last.id, { rir: last.rir === r ? null : r })}>{r === 4 ? "4+" : r}</Chip>)}
+          {shown ? (
+            <div className="mt-3 space-y-3">
+              <p className="flex justify-between gap-2 text-sm">
+                <span className="font-semibold">{shown.warmup ? "Warm-up set" : `Set ${setName(shown).slice(4)} of ${entry.sets.filter((s) => !s.warmup).length}`}</span>
+                {before && <span className="truncate text-muted">Last time {setSummary(before, unit)}</span>}
+              </p>
+              <div className="flex gap-2">
+                {weighted && (
+                  <Stepper label={exercise.tracking === "assisted" ? `${unit} help` : unit} less="Less weight" more="More weight" onStep={(d) => bump("weight_kg", d * stepShown)}>
+                    <NumberInput label={`Weight, ${setName(shown)}`} decimal className={STEP_INPUT} value={shown.weight_kg == null ? null : toUnit(shown.weight_kg, unit)}
+                      onChange={(v) => update(shown.id, { weight_kg: v == null ? null : fromUnit(v, unit) })} />
+                  </Stepper>
+                )}
+                {timed ? (
+                  <div className="flex-1 space-y-3">
+                    <Stepper label="seconds" less="Less time" more="More time" onStep={(d) => bump("seconds", d * 15)}>
+                      <NumberInput label={`Seconds, ${setName(shown)}`} className={STEP_INPUT} value={shown.seconds} onChange={(v) => update(shown.id, { seconds: v })} />
+                    </Stepper>
+                    {exercise.tracking === "cardio" && (
+                      <label className="flex items-center justify-between gap-3 text-sm text-muted">Metres (optional)
+                        <NumberInput label={`Metres, ${setName(shown)}`} className="!w-28 text-center" value={shown.distance_m} onChange={(v) => update(shown.id, { distance_m: v })} />
+                      </label>
+                    )}
+                  </div>
+                ) : (
+                  <Stepper label="reps" less="One rep less" more="One rep more" onStep={(d) => bump("reps", d)}>
+                    <NumberInput label={`Reps, ${setName(shown)}`} className={STEP_INPUT} value={shown.reps} onChange={(v) => update(shown.id, { reps: v })} />
+                  </Stepper>
+                )}
               </div>
+              <Button variant={shown.done ? "secondary" : "primary"} className="h-15 w-full text-lg" aria-label={`${shown.done ? "Undo" : "Complete"} ${setName(shown)}`} onClick={() => toggle(shown)}>
+                {shown.done ? "Undo this set" : <><Check size={24} />Done</>}
+              </Button>
             </div>
-          );
-        })()}
+          ) : (
+            <div className="mt-4">
+              <p className="text-center font-semibold">All sets done</p>
+              {!timed && lastWork && (
+                <div className="mt-3">
+                  <p className="mb-2 text-center text-sm text-muted">How many more reps could you have done?</p>
+                  <div className="flex gap-1.5">
+                    {[0, 1, 2, 3, 4].map((r) => (
+                      <Button key={r} className="flex-1 !px-0" variant={lastWork.rir === r ? "primary" : "secondary"} aria-pressed={lastWork.rir === r}
+                        onClick={() => update(lastWork.id, { rir: lastWork.rir === r ? null : r })}>{r === 4 ? "4+" : r}</Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={() => {
-            const last = entry.sets[entry.sets.length - 1];
-            const set = last ? { ...last, id: uid(), warmup: false, done: false, done_at: null, rir: null }
-              : makeSets(exercise, { sets: 1, rep_min: entry.rep_min, warmup_sets: 0, duration_s: 0 }, previous, step)[0];
-            onChange({ ...entry, sets: [...entry.sets, set] });
-          }}><Plus size={16} />Set</Button>
-          <Button disabled={entry.sets.length <= 1} onClick={() => onChange({ ...entry, sets: entry.sets.slice(0, -1) })}><Minus size={16} />Set</Button>
-          {weighted && !started && <Button onClick={() => {
-            const top = entry.sets.find((s) => !s.warmup)?.weight_kg;
-            const warm: WorkoutSet = { id: uid(), warmup: true, weight_kg: top ? Math.round(top / 2 / step) * step : null, reps: 10, rir: null, seconds: null, distance_m: null, done: false, done_at: null };
-            onChange({ ...entry, sets: [warm, ...entry.sets] });
-          }}><Plus size={16} />Warm-up set</Button>}
-        </div>
-      </Card>
-
-      <div className="flex flex-wrap gap-2">
-        <Chip active={entry.pain} onClick={() => onChange({ ...entry, pain: !entry.pain })}>Something hurt</Chip>
-        <Chip active={entry.bad_form} onClick={() => onChange({ ...entry, bad_form: !entry.bad_form })}>Technique was shaky</Chip>
-        <Chip active={entry.skipped} onClick={onSkip}><SkipForward size={12} className="inline" /> {entry.skipped ? "Skipped" : "Skip"}</Chip>
-        {!started && <Chip onClick={() => confirm("Remove this exercise from today's workout?") && onRemove()}>Remove</Chip>}
-      </div>
-
+      {sheet === "more" && (
+        <Sheet title={exercise.name} onClose={() => setSheet(null)}>
+          <div className="space-y-2">
+            <Option icon={<ArrowRightLeft size={18} />} onClick={() => setSheet("swap")}>Swap exercise</Option>
+            <Option icon={<Dumbbell size={18} />} onClick={() => setSheet("machine")} value={machine?.name}>Which machine?</Option>
+            <Option icon={<Plus size={18} />} onClick={addSet} value={`${entry.sets.filter((s) => !s.warmup).length} sets`}>Add a set</Option>
+            {entry.sets.length > 1 && !entry.sets[entry.sets.length - 1].done && <Option icon={<Minus size={18} />} onClick={() => onChange({ ...entry, sets: entry.sets.slice(0, -1) })}>Remove last set</Option>}
+            {weighted && !started && <Option icon={<Plus size={18} />} onClick={addWarmup} value={`${entry.sets.filter((s) => s.warmup).length} now`}>Add a warm-up set</Option>}
+            <Option icon={<CircleAlert size={18} />} pressed={entry.pain} onClick={() => onChange({ ...entry, pain: !entry.pain })}>Something hurt</Option>
+            <Option icon={<CircleAlert size={18} />} pressed={entry.bad_form} onClick={() => onChange({ ...entry, bad_form: !entry.bad_form })}>Technique was shaky</Option>
+            {!entry.skipped && <Option icon={<SkipForward size={18} />} onClick={() => { setSheet(null); onSkip(); }}>Skip today</Option>}
+            {!started && <Option icon={<Trash2 size={18} />} onClick={() => { if (confirm("Remove this exercise from today's workout?")) { setSheet(null); onRemove(); } }}>Remove from workout</Option>}
+          </div>
+        </Sheet>
+      )}
       {sheet === "swap" && <ExercisePicker title="Swap exercise" replace={exercise} preferred={entry.alternative_ids} onClose={() => setSheet(null)}
         onPick={(id) => retarget(id, lastOn(id))} />}
       {sheet === "info" && <ExerciseDetail id={exercise.id} onClose={() => setSheet(null)} />}
